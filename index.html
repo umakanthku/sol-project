@@ -1,0 +1,1041 @@
+<!DOCTYPE html>
+<html lang="en">
+
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>MERN Auth Dashboard - Demo</title>
+  <script src="https://unpkg.com/react@18/umd/react.development.js"></script>
+  <script src="https://unpkg.com/react-dom@18/umd/react-dom.development.js"></script>
+  <script src="https://unpkg.com/@babel/standalone/babel.min.js"></script>
+  <script src="https://cdn.tailwindcss.com"></script>
+  <link href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.0.0/css/all.min.css" rel="stylesheet">
+</head>
+
+<body>
+  <div id="root"></div>
+
+  <script type="text/babel">
+    const { useState, useEffect, createContext, useContext } = React;
+
+    // Mock Data and Authentication Context
+    const AuthContext = createContext();
+
+    // Mock Database
+    const mockUsers = [
+      {
+        id: 1,
+        email: 'admin@demo.com',
+        password: 'hashedpassword123', // In real app: bcrypt.hash('admin123')
+        role: 'admin',
+        name: 'Admin User'
+      },
+      {
+        id: 2,
+        email: 'student@demo.com',
+        password: 'hashedpassword456', // In real app: bcrypt.hash('student123')
+        role: 'student',
+        name: 'John Doe',
+        course: 'MERN Bootcamp',
+        enrollmentDate: '2024-01-15'
+      }
+    ];
+
+    const mockStudents = [
+      {
+        id: 2,
+        name: 'John Doe',
+        email: 'student@demo.com',
+        course: 'MERN Bootcamp',
+        enrollmentDate: '2024-01-15'
+      },
+      {
+        id: 3,
+        name: 'Jane Smith',
+        email: 'jane@demo.com',
+        course: 'React Advanced',
+        enrollmentDate: '2024-02-01'
+      },
+      {
+        id: 4,
+        name: 'Mike Johnson',
+        email: 'mike@demo.com',
+        course: 'Node.js Fundamentals',
+        enrollmentDate: '2024-01-20'
+      }
+    ];
+
+    // Mock API Functions (In real app, these would be actual API calls)
+    const mockAPI = {
+      login: async (email, password) => {
+        await new Promise(resolve => setTimeout(resolve, 500)); // Simulate network delay
+        const user = mockUsers.find(u => u.email === email);
+        if (user && password === (user.role === 'admin' ? 'admin123' : 'student123')) {
+          const token = `mock-jwt-token-${user.id}`;
+          return { user: { ...user, password: undefined }, token };
+        }
+        throw new Error('Invalid credentials');
+      },
+
+      signup: async (userData) => {
+        await new Promise(resolve => setTimeout(resolve, 500));
+        const newUser = {
+          id: Date.now(),
+          ...userData,
+          password: 'hashedpassword', // In real app: bcrypt.hash(userData.password)
+          role: 'student'
+        };
+        mockUsers.push(newUser);
+        if (userData.role === 'student') {
+          mockStudents.push({
+            id: newUser.id,
+            name: userData.name,
+            email: userData.email,
+            course: userData.course || 'MERN Bootcamp',
+            enrollmentDate: new Date().toISOString().split('T')[0]
+          });
+        }
+        const token = `mock-jwt-token-${newUser.id}`;
+        return { user: { ...newUser, password: undefined }, token };
+      },
+
+      getStudents: async () => {
+        await new Promise(resolve => setTimeout(resolve, 300));
+        return mockStudents;
+      },
+
+      updateStudent: async (id, data) => {
+        await new Promise(resolve => setTimeout(resolve, 300));
+        const index = mockStudents.findIndex(s => s.id === id);
+        if (index !== -1) {
+          mockStudents[index] = { ...mockStudents[index], ...data };
+          return mockStudents[index];
+        }
+        throw new Error('Student not found');
+      },
+
+      deleteStudent: async (id) => {
+        await new Promise(resolve => setTimeout(resolve, 300));
+        const index = mockStudents.findIndex(s => s.id === id);
+        if (index !== -1) {
+          mockStudents.splice(index, 1);
+          return true;
+        }
+        throw new Error('Student not found');
+      }
+    };
+
+    // Auth Provider Component
+    function AuthProvider({ children }) {
+      const [user, setUser] = useState(null);
+      const [token, setToken] = useState(localStorage.getItem('token'));
+      const [loading, setLoading] = useState(true);
+
+      useEffect(() => {
+        // Check if user is logged in on app start
+        const savedUser = localStorage.getItem('user');
+        if (token && savedUser) {
+          setUser(JSON.parse(savedUser));
+        }
+        setLoading(false);
+      }, [token]);
+
+      const login = async (email, password) => {
+        try {
+          const response = await mockAPI.login(email, password);
+          setUser(response.user);
+          setToken(response.token);
+          localStorage.setItem('token', response.token);
+          localStorage.setItem('user', JSON.stringify(response.user));
+          return response;
+        } catch (error) {
+          throw error;
+        }
+      };
+
+      const signup = async (userData) => {
+        try {
+          const response = await mockAPI.signup(userData);
+          setUser(response.user);
+          setToken(response.token);
+          localStorage.setItem('token', response.token);
+          localStorage.setItem('user', JSON.stringify(response.user));
+          return response;
+        } catch (error) {
+          throw error;
+        }
+      };
+
+      const logout = () => {
+        setUser(null);
+        setToken(null);
+        localStorage.removeItem('token');
+        localStorage.removeItem('user');
+      };
+
+      return (
+        <AuthContext.Provider value={{ user, token, login, signup, logout, loading }}>
+          {children}
+        </AuthContext.Provider>
+      );
+    }
+
+    // Custom hook to use auth context
+    function useAuth() {
+      return useContext(AuthContext);
+    }
+
+    // Login Component
+    function LoginPage({ onSwitchToSignup }) {
+      const [email, setEmail] = useState('');
+      const [password, setPassword] = useState('');
+      const [error, setError] = useState('');
+      const [loading, setLoading] = useState(false);
+      const { login } = useAuth();
+
+      const handleSubmit = async (e) => {
+        e.preventDefault();
+        setLoading(true);
+        setError('');
+
+        try {
+          await login(email, password);
+        } catch (err) {
+          setError(err.message);
+        } finally {
+          setLoading(false);
+        }
+      };
+
+      return (
+        <div className="min-h-screen bg-gradient-to-br from-blue-50 to-indigo-100 flex items-center justify-center p-4">
+          <div className="bg-white rounded-2xl shadow-xl p-8 w-full max-w-md">
+            <div className="text-center mb-8">
+              <h1 className="text-3xl font-bold text-gray-800 mb-2">Welcome Back</h1>
+              <p className="text-gray-600">Sign in to your account</p>
+            </div>
+
+            <div className="bg-blue-50 border border-blue-200 rounded-lg p-4 mb-6">
+              <h3 className="font-semibold text-blue-800 mb-2">Demo Credentials:</h3>
+              <div className="text-sm text-blue-700">
+                <p><strong>Admin:</strong> admin@demo.com / admin123</p>
+                <p><strong>Student:</strong> student@demo.com / student123</p>
+              </div>
+            </div>
+
+            <form onSubmit={handleSubmit} className="space-y-6">
+              <div>
+                <label className="block text-sm font-medium text-gray-700 mb-2">
+                  Email Address
+                </label>
+                <input
+                  type="email"
+                  value={email}
+                  onChange={(e) => setEmail(e.target.value)}
+                  className="w-full px-4 py-3 border border-gray-300 rounded-lg focus:ring-2 focus:ring-blue-500 focus:border-transparent"
+                  placeholder="Enter your email"
+                  required
+                />
+              </div>
+
+              <div>
+                <label className="block text-sm font-medium text-gray-700 mb-2">
+                  Password
+                </label>
+                <input
+                  type="password"
+                  value={password}
+                  onChange={(e) => setPassword(e.target.value)}
+                  className="w-full px-4 py-3 border border-gray-300 rounded-lg focus:ring-2 focus:ring-blue-500 focus:border-transparent"
+                  placeholder="Enter your password"
+                  required
+                />
+              </div>
+
+              {error && (
+                <div className="bg-red-50 border border-red-200 text-red-700 px-4 py-3 rounded-lg">
+                  {error}
+                </div>
+              )}
+
+              <button
+                type="submit"
+                disabled={loading}
+                className="w-full bg-blue-600 hover:bg-blue-700 text-white font-semibold py-3 px-4 rounded-lg transition duration-200 disabled:opacity-50"
+              >
+                {loading ? (
+                  <span className="flex items-center justify-center">
+                    <i className="fas fa-spinner fa-spin mr-2"></i>
+                    Signing In...
+                  </span>
+                ) : (
+                  'Sign In'
+                )}
+              </button>
+            </form>
+
+            <div className="mt-6 text-center">
+              <p className="text-gray-600">
+                Don't have an account?{' '}
+                <button
+                  onClick={onSwitchToSignup}
+                  className="text-blue-600 hover:text-blue-700 font-semibold"
+                >
+                  Sign up
+                </button>
+              </p>
+            </div>
+          </div>
+        </div>
+      );
+    }
+
+    // Signup Component
+    function SignupPage({ onSwitchToLogin }) {
+      const [formData, setFormData] = useState({
+        name: '',
+        email: '',
+        password: '',
+        confirmPassword: '',
+        course: 'MERN Bootcamp'
+      });
+      const [error, setError] = useState('');
+      const [loading, setLoading] = useState(false);
+      const { signup } = useAuth();
+
+      const handleChange = (e) => {
+        setFormData({
+          ...formData,
+          [e.target.name]: e.target.value
+        });
+      };
+
+      const handleSubmit = async (e) => {
+        e.preventDefault();
+        setLoading(true);
+        setError('');
+
+        if (formData.password !== formData.confirmPassword) {
+          setError('Passwords do not match');
+          setLoading(false);
+          return;
+        }
+
+        try {
+          await signup(formData);
+        } catch (err) {
+          setError(err.message);
+        } finally {
+          setLoading(false);
+        }
+      };
+
+      return (
+        <div className="min-h-screen bg-gradient-to-br from-green-50 to-emerald-100 flex items-center justify-center p-4">
+          <div className="bg-white rounded-2xl shadow-xl p-8 w-full max-w-md">
+            <div className="text-center mb-8">
+              <h1 className="text-3xl font-bold text-gray-800 mb-2">Create Account</h1>
+              <p className="text-gray-600">Join our learning platform</p>
+            </div>
+
+            <form onSubmit={handleSubmit} className="space-y-6">
+              <div>
+                <label className="block text-sm font-medium text-gray-700 mb-2">
+                  Full Name
+                </label>
+                <input
+                  type="text"
+                  name="name"
+                  value={formData.name}
+                  onChange={handleChange}
+                  className="w-full px-4 py-3 border border-gray-300 rounded-lg focus:ring-2 focus:ring-green-500 focus:border-transparent"
+                  placeholder="Enter your full name"
+                  required
+                />
+              </div>
+
+              <div>
+                <label className="block text-sm font-medium text-gray-700 mb-2">
+                  Email Address
+                </label>
+                <input
+                  type="email"
+                  name="email"
+                  value={formData.email}
+                  onChange={handleChange}
+                  className="w-full px-4 py-3 border border-gray-300 rounded-lg focus:ring-2 focus:ring-green-500 focus:border-transparent"
+                  placeholder="Enter your email"
+                  required
+                />
+              </div>
+
+              <div>
+                <label className="block text-sm font-medium text-gray-700 mb-2">
+                  Course
+                </label>
+                <select
+                  name="course"
+                  value={formData.course}
+                  onChange={handleChange}
+                  className="w-full px-4 py-3 border border-gray-300 rounded-lg focus:ring-2 focus:ring-green-500 focus:border-transparent"
+                >
+                  <option value="MERN Bootcamp">MERN Bootcamp</option>
+                  <option value="React Advanced">React Advanced</option>
+                  <option value="Node.js Fundamentals">Node.js Fundamentals</option>
+                  <option value="Full Stack Development">Full Stack Development</option>
+                </select>
+              </div>
+
+              <div>
+                <label className="block text-sm font-medium text-gray-700 mb-2">
+                  Password
+                </label>
+                <input
+                  type="password"
+                  name="password"
+                  value={formData.password}
+                  onChange={handleChange}
+                  className="w-full px-4 py-3 border border-gray-300 rounded-lg focus:ring-2 focus:ring-green-500 focus:border-transparent"
+                  placeholder="Create a password"
+                  required
+                />
+              </div>
+
+              <div>
+                <label className="block text-sm font-medium text-gray-700 mb-2">
+                  Confirm Password
+                </label>
+                <input
+                  type="password"
+                  name="confirmPassword"
+                  value={formData.confirmPassword}
+                  onChange={handleChange}
+                  className="w-full px-4 py-3 border border-gray-300 rounded-lg focus:ring-2 focus:ring-green-500 focus:border-transparent"
+                  placeholder="Confirm your password"
+                  required
+                />
+              </div>
+
+              {error && (
+                <div className="bg-red-50 border border-red-200 text-red-700 px-4 py-3 rounded-lg">
+                  {error}
+                </div>
+              )}
+
+              <button
+                type="submit"
+                disabled={loading}
+                className="w-full bg-green-600 hover:bg-green-700 text-white font-semibold py-3 px-4 rounded-lg transition duration-200 disabled:opacity-50"
+              >
+                {loading ? (
+                  <span className="flex items-center justify-center">
+                    <i className="fas fa-spinner fa-spin mr-2"></i>
+                    Creating Account...
+                  </span>
+                ) : (
+                  'Create Account'
+                )}
+              </button>
+            </form>
+
+            <div className="mt-6 text-center">
+              <p className="text-gray-600">
+                Already have an account?{' '}
+                <button
+                  onClick={onSwitchToLogin}
+                  className="text-green-600 hover:text-green-700 font-semibold"
+                >
+                  Sign in
+                </button>
+              </p>
+            </div>
+          </div>
+        </div>
+      );
+    }
+
+    // Admin Dashboard Component
+    function AdminDashboard() {
+      const [students, setStudents] = useState([]);
+      const [loading, setLoading] = useState(true);
+      const [editingStudent, setEditingStudent] = useState(null);
+      const [showAddForm, setShowAddForm] = useState(false);
+      const { user, logout } = useAuth();
+
+      useEffect(() => {
+        loadStudents();
+      }, []);
+
+      const loadStudents = async () => {
+        try {
+          const data = await mockAPI.getStudents();
+          setStudents(data);
+        } catch (error) {
+          console.error('Error loading students:', error);
+        } finally {
+          setLoading(false);
+        }
+      };
+
+      const handleDeleteStudent = async (id) => {
+        if (window.confirm('Are you sure you want to delete this student?')) {
+          try {
+            await mockAPI.deleteStudent(id);
+            setStudents(students.filter(s => s.id !== id));
+          } catch (error) {
+            alert('Error deleting student');
+          }
+        }
+      };
+
+      const handleUpdateStudent = async (id, data) => {
+        try {
+          const updated = await mockAPI.updateStudent(id, data);
+          setStudents(students.map(s => s.id === id ? updated : s));
+          setEditingStudent(null);
+        } catch (error) {
+          alert('Error updating student');
+        }
+      };
+
+      const handleAddStudent = async (data) => {
+        try {
+          const newStudent = {
+            id: Date.now(),
+            ...data,
+            enrollmentDate: new Date().toISOString().split('T')[0]
+          };
+          setStudents([...students, newStudent]);
+          setShowAddForm(false);
+        } catch (error) {
+          alert('Error adding student');
+        }
+      };
+
+      if (loading) {
+        return (
+          <div className="min-h-screen bg-gray-50 flex items-center justify-center">
+            <div className="text-center">
+              <i className="fas fa-spinner fa-spin text-4xl text-blue-600 mb-4"></i>
+              <p className="text-gray-600">Loading dashboard...</p>
+            </div>
+          </div>
+        );
+      }
+
+      return (
+        <div className="min-h-screen bg-gray-50">
+          {/* Header */}
+          <header className="bg-white shadow-sm border-b">
+            <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
+              <div className="flex justify-between items-center py-4">
+                <div>
+                  <h1 className="text-2xl font-bold text-gray-900">Admin Dashboard</h1>
+                  <p className="text-gray-600">Welcome back, {user.name}</p>
+                </div>
+                <button
+                  onClick={logout}
+                  className="bg-red-600 hover:bg-red-700 text-white px-4 py-2 rounded-lg transition duration-200"
+                >
+                  <i className="fas fa-sign-out-alt mr-2"></i>
+                  Logout
+                </button>
+              </div>
+            </div>
+          </header>
+
+          {/* Main Content */}
+          <main className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-8">
+            {/* Stats Cards */}
+            <div className="grid grid-cols-1 md:grid-cols-3 gap-6 mb-8">
+              <div className="bg-white rounded-lg shadow p-6">
+                <div className="flex items-center">
+                  <div className="p-3 rounded-full bg-blue-100 text-blue-600">
+                    <i className="fas fa-users text-xl"></i>
+                  </div>
+                  <div className="ml-4">
+                    <p className="text-sm font-medium text-gray-600">Total Students</p>
+                    <p className="text-2xl font-bold text-gray-900">{students.length}</p>
+                  </div>
+                </div>
+              </div>
+              <div className="bg-white rounded-lg shadow p-6">
+                <div className="flex items-center">
+                  <div className="p-3 rounded-full bg-green-100 text-green-600">
+                    <i className="fas fa-graduation-cap text-xl"></i>
+                  </div>
+                  <div className="ml-4">
+                    <p className="text-sm font-medium text-gray-600">Active Courses</p>
+                    <p className="text-2xl font-bold text-gray-900">4</p>
+                  </div>
+                </div>
+              </div>
+              <div className="bg-white rounded-lg shadow p-6">
+                <div className="flex items-center">
+                  <div className="p-3 rounded-full bg-purple-100 text-purple-600">
+                    <i className="fas fa-chart-line text-xl"></i>
+                  </div>
+                  <div className="ml-4">
+                    <p className="text-sm font-medium text-gray-600">Enrollment Rate</p>
+                    <p className="text-2xl font-bold text-gray-900">95%</p>
+                  </div>
+                </div>
+              </div>
+            </div>
+
+            {/* Students Table */}
+            <div className="bg-white rounded-lg shadow">
+              <div className="px-6 py-4 border-b border-gray-200 flex justify-between items-center">
+                <h2 className="text-lg font-semibold text-gray-900">Student Management</h2>
+                <button
+                  onClick={() => setShowAddForm(true)}
+                  className="bg-blue-600 hover:bg-blue-700 text-white px-4 py-2 rounded-lg transition duration-200"
+                >
+                  <i className="fas fa-plus mr-2"></i>
+                  Add Student
+                </button>
+              </div>
+
+              <div className="overflow-x-auto">
+                <table className="min-w-full divide-y divide-gray-200">
+                  <thead className="bg-gray-50">
+                    <tr>
+                      <th className="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase tracking-wider">
+                        Student
+                      </th>
+                      <th className="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase tracking-wider">
+                        Course
+                      </th>
+                      <th className="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase tracking-wider">
+                        Enrollment Date
+                      </th>
+                      <th className="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase tracking-wider">
+                        Actions
+                      </th>
+                    </tr>
+                  </thead>
+                  <tbody className="bg-white divide-y divide-gray-200">
+                    {students.map((student) => (
+                      <tr key={student.id} className="hover:bg-gray-50">
+                        <td className="px-6 py-4 whitespace-nowrap">
+                          <div>
+                            <div className="text-sm font-medium text-gray-900">
+                              {student.name}
+                            </div>
+                            <div className="text-sm text-gray-500">
+                              {student.email}
+                            </div>
+                          </div>
+                        </td>
+                        <td className="px-6 py-4 whitespace-nowrap">
+                          <span className="px-2 inline-flex text-xs leading-5 font-semibold rounded-full bg-green-100 text-green-800">
+                            {student.course}
+                          </span>
+                        </td>
+                        <td className="px-6 py-4 whitespace-nowrap text-sm text-gray-900">
+                          {new Date(student.enrollmentDate).toLocaleDateString()}
+                        </td>
+                        <td className="px-6 py-4 whitespace-nowrap text-sm font-medium">
+                          <button
+                            onClick={() => setEditingStudent(student)}
+                            className="text-blue-600 hover:text-blue-900 mr-4"
+                          >
+                            <i className="fas fa-edit"></i>
+                          </button>
+                          <button
+                            onClick={() => handleDeleteStudent(student.id)}
+                            className="text-red-600 hover:text-red-900"
+                          >
+                            <i className="fas fa-trash"></i>
+                          </button>
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            </div>
+          </main>
+
+          {/* Edit Student Modal */}
+          {editingStudent && (
+            <StudentModal
+              student={editingStudent}
+              onSave={handleUpdateStudent}
+              onClose={() => setEditingStudent(null)}
+              title="Edit Student"
+            />
+          )}
+
+          {/* Add Student Modal */}
+          {showAddForm && (
+            <StudentModal
+              onSave={handleAddStudent}
+              onClose={() => setShowAddForm(false)}
+              title="Add New Student"
+            />
+          )}
+        </div>
+      );
+    }
+
+    // Student Dashboard Component
+    function StudentDashboard() {
+      const { user, logout } = useAuth();
+      const [isEditing, setIsEditing] = useState(false);
+      const [formData, setFormData] = useState({
+        name: user.name || '',
+        email: user.email || '',
+        course: user.course || 'MERN Bootcamp'
+      });
+
+      const handleSave = async () => {
+        try {
+          // In real app, this would update the user profile via API
+          await mockAPI.updateStudent(user.id, formData);
+          setIsEditing(false);
+          alert('Profile updated successfully!');
+        } catch (error) {
+          alert('Error updating profile');
+        }
+      };
+
+      return (
+        <div className="min-h-screen bg-gray-50">
+          {/* Header */}
+          <header className="bg-white shadow-sm border-b">
+            <div className="max-w-4xl mx-auto px-4 sm:px-6 lg:px-8">
+              <div className="flex justify-between items-center py-4">
+                <div>
+                  <h1 className="text-2xl font-bold text-gray-900">Student Dashboard</h1>
+                  <p className="text-gray-600">Welcome back, {user.name}</p>
+                </div>
+                <button
+                  onClick={logout}
+                  className="bg-red-600 hover:bg-red-700 text-white px-4 py-2 rounded-lg transition duration-200"
+                >
+                  <i className="fas fa-sign-out-alt mr-2"></i>
+                  Logout
+                </button>
+              </div>
+            </div>
+          </header>
+
+          {/* Main Content */}
+          <main className="max-w-4xl mx-auto px-4 sm:px-6 lg:px-8 py-8">
+            {/* Profile Card */}
+            <div className="bg-white rounded-lg shadow-lg overflow-hidden mb-8">
+              <div className="bg-gradient-to-r from-blue-500 to-purple-600 px-6 py-8">
+                <div className="flex items-center">
+                  <div className="w-20 h-20 bg-white rounded-full flex items-center justify-center text-2xl font-bold text-blue-600">
+                    {user.name?.charAt(0) || 'S'}
+                  </div>
+                  <div className="ml-6 text-white">
+                    <h2 className="text-2xl font-bold">{user.name}</h2>
+                    <p className="text-blue-100">{user.email}</p>
+                    <p className="text-blue-100">Student ID: #{user.id}</p>
+                  </div>
+                </div>
+              </div>
+
+              <div className="px-6 py-6">
+                <div className="flex justify-between items-center mb-6">
+                  <h3 className="text-lg font-semibold text-gray-900">Profile Information</h3>
+                  <button
+                    onClick={() => setIsEditing(!isEditing)}
+                    className="bg-blue-600 hover:bg-blue-700 text-white px-4 py-2 rounded-lg transition duration-200"
+                  >
+                    <i className={`fas ${isEditing ? 'fa-times' : 'fa-edit'} mr-2`}></i>
+                    {isEditing ? 'Cancel' : 'Edit Profile'}
+                  </button>
+                </div>
+
+                {isEditing ? (
+                  <div className="space-y-4">
+                    <div>
+                      <label className="block text-sm font-medium text-gray-700 mb-2">
+                        Full Name
+                      </label>
+                      <input
+                        type="text"
+                        value={formData.name}
+                        onChange={(e) => setFormData({ ...formData, name: e.target.value })}
+                        className="w-full px-4 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-blue-500 focus:border-transparent"
+                      />
+                    </div>
+                    <div>
+                      <label className="block text-sm font-medium text-gray-700 mb-2">
+                        Email Address
+                      </label>
+                      <input
+                        type="email"
+                        value={formData.email}
+                        onChange={(e) => setFormData({ ...formData, email: e.target.value })}
+                        className="w-full px-4 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-blue-500 focus:border-transparent"
+                      />
+                    </div>
+                    <div>
+                      <label className="block text-sm font-medium text-gray-700 mb-2">
+                        Course
+                      </label>
+                      <select
+                        value={formData.course}
+                        onChange={(e) => setFormData({ ...formData, course: e.target.value })}
+                        className="w-full px-4 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-blue-500 focus:border-transparent"
+                      >
+                        <option value="MERN Bootcamp">MERN Bootcamp</option>
+                        <option value="React Advanced">React Advanced</option>
+                        <option value="Node.js Fundamentals">Node.js Fundamentals</option>
+                        <option value="Full Stack Development">Full Stack Development</option>
+                      </select>
+                    </div>
+                    <div className="flex space-x-4">
+                      <button
+                        onClick={handleSave}
+                        className="bg-green-600 hover:bg-green-700 text-white px-6 py-2 rounded-lg transition duration-200"
+                      >
+                        <i className="fas fa-save mr-2"></i>
+                        Save Changes
+                      </button>
+                      <button
+                        onClick={() => setIsEditing(false)}
+                        className="bg-gray-600 hover:bg-gray-700 text-white px-6 py-2 rounded-lg transition duration-200"
+                      >
+                        Cancel
+                      </button>
+                    </div>
+                  </div>
+                ) : (
+                  <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
+                    <div>
+                      <label className="block text-sm font-medium text-gray-500 mb-1">
+                        Full Name
+                      </label>
+                      <p className="text-lg text-gray-900">{user.name}</p>
+                    </div>
+                    <div>
+                      <label className="block text-sm font-medium text-gray-500 mb-1">
+                        Email Address
+                      </label>
+                      <p className="text-lg text-gray-900">{user.email}</p>
+                    </div>
+                    <div>
+                      <label className="block text-sm font-medium text-gray-500 mb-1">
+                        Course
+                      </label>
+                      <p className="text-lg text-gray-900">{user.course || 'MERN Bootcamp'}</p>
+                    </div>
+                    <div>
+                      <label className="block text-sm font-medium text-gray-500 mb-1">
+                        Enrollment Date
+                      </label>
+                      <p className="text-lg text-gray-900">
+                        {new Date(user.enrollmentDate || '2024-01-15').toLocaleDateString()}
+                      </p>
+                    </div>
+                  </div>
+                )}
+              </div>
+            </div>
+
+            {/* Course Progress */}
+            <div className="bg-white rounded-lg shadow p-6 mb-8">
+              <h3 className="text-lg font-semibold text-gray-900 mb-4">Course Progress</h3>
+              <div className="space-y-4">
+                <div>
+                  <div className="flex justify-between items-center mb-2">
+                    <span className="text-sm font-medium text-gray-700">React Fundamentals</span>
+                    <span className="text-sm text-gray-500">85%</span>
+                  </div>
+                  <div className="w-full bg-gray-200 rounded-full h-2">
+                    <div className="bg-blue-600 h-2 rounded-full" style={{ width: '85%' }}></div>
+                  </div>
+                </div>
+                <div>
+                  <div className="flex justify-between items-center mb-2">
+                    <span className="text-sm font-medium text-gray-700">Node.js Backend</span>
+                    <span className="text-sm text-gray-500">72%</span>
+                  </div>
+                  <div className="w-full bg-gray-200 rounded-full h-2">
+                    <div className="bg-green-600 h-2 rounded-full" style={{ width: '72%' }}></div>
+                  </div>
+                </div>
+                <div>
+                  <div className="flex justify-between items-center mb-2">
+                    <span className="text-sm font-medium text-gray-700">MongoDB Database</span>
+                    <span className="text-sm text-gray-500">60%</span>
+                  </div>
+                  <div className="w-full bg-gray-200 rounded-full h-2">
+                    <div className="bg-yellow-600 h-2 rounded-full" style={{ width: '60%' }}></div>
+                  </div>
+                </div>
+              </div>
+            </div>
+
+            {/* Quick Actions */}
+            <div className="grid grid-cols-1 md:grid-cols-3 gap-6">
+              <div className="bg-white rounded-lg shadow p-6 text-center">
+                <div className="w-12 h-12 bg-blue-100 rounded-full flex items-center justify-center mx-auto mb-4">
+                  <i className="fas fa-book text-blue-600 text-xl"></i>
+                </div>
+                <h4 className="text-lg font-semibold text-gray-900 mb-2">Course Materials</h4>
+                <p className="text-gray-600 text-sm mb-4">Access your course content and resources</p>
+                <button className="bg-blue-600 hover:bg-blue-700 text-white px-4 py-2 rounded-lg transition duration-200">
+                  View Materials
+                </button>
+              </div>
+              <div className="bg-white rounded-lg shadow p-6 text-center">
+                <div className="w-12 h-12 bg-green-100 rounded-full flex items-center justify-center mx-auto mb-4">
+                  <i className="fas fa-tasks text-green-600 text-xl"></i>
+                </div>
+                <h4 className="text-lg font-semibold text-gray-900 mb-2">Assignments</h4>
+                <p className="text-gray-600 text-sm mb-4">View and submit your assignments</p>
+                <button className="bg-green-600 hover:bg-green-700 text-white px-4 py-2 rounded-lg transition duration-200">
+                  View Assignments
+                </button>
+              </div>
+              <div className="bg-white rounded-lg shadow p-6 text-center">
+                <div className="w-12 h-12 bg-purple-100 rounded-full flex items-center justify-center mx-auto mb-4">
+                  <i className="fas fa-certificate text-purple-600 text-xl"></i>
+                </div>
+                <h4 className="text-lg font-semibold text-gray-900 mb-2">Certificates</h4>
+                <p className="text-gray-600 text-sm mb-4">Download your completion certificates</p>
+                <button className="bg-purple-600 hover:bg-purple-700 text-white px-4 py-2 rounded-lg transition duration-200">
+                  View Certificates
+                </button>
+              </div>
+            </div>
+          </main>
+        </div>
+      );
+    }
+
+    // Student Modal Component
+    function StudentModal({ student, onSave, onClose, title }) {
+      const [formData, setFormData] = useState({
+        name: student?.name || '',
+        email: student?.email || '',
+        course: student?.course || 'MERN Bootcamp'
+      });
+
+      const handleSubmit = (e) => {
+        e.preventDefault();
+        if (student) {
+          onSave(student.id, formData);
+        } else {
+          onSave(formData);
+        }
+      };
+
+      return (
+        <div className="fixed inset-0 bg-black bg-opacity-50 flex items-center justify-center p-4 z-50">
+          <div className="bg-white rounded-lg shadow-xl max-w-md w-full">
+            <div className="px-6 py-4 border-b border-gray-200">
+              <h3 className="text-lg font-semibold text-gray-900">{title}</h3>
+            </div>
+
+            <form onSubmit={handleSubmit} className="p-6 space-y-4">
+              <div>
+                <label className="block text-sm font-medium text-gray-700 mb-2">
+                  Full Name
+                </label>
+                <input
+                  type="text"
+                  value={formData.name}
+                  onChange={(e) => setFormData({ ...formData, name: e.target.value })}
+                  className="w-full px-4 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-blue-500 focus:border-transparent"
+                  required
+                />
+              </div>
+
+              <div>
+                <label className="block text-sm font-medium text-gray-700 mb-2">
+                  Email Address
+                </label>
+                <input
+                  type="email"
+                  value={formData.email}
+                  onChange={(e) => setFormData({ ...formData, email: e.target.value })}
+                  className="w-full px-4 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-blue-500 focus:border-transparent"
+                  required
+                />
+              </div>
+
+              <div>
+                <label className="block text-sm font-medium text-gray-700 mb-2">
+                  Course
+                </label>
+                <select
+                  value={formData.course}
+                  onChange={(e) => setFormData({ ...formData, course: e.target.value })}
+                  className="w-full px-4 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-blue-500 focus:border-transparent"
+                >
+                  <option value="MERN Bootcamp">MERN Bootcamp</option>
+                  <option value="React Advanced">React Advanced</option>
+                  <option value="Node.js Fundamentals">Node.js Fundamentals</option>
+                  <option value="Full Stack Development">Full Stack Development</option>
+                </select>
+              </div>
+
+              <div className="flex space-x-4 pt-4">
+                <button
+                  type="submit"
+                  className="flex-1 bg-blue-600 hover:bg-blue-700 text-white py-2 px-4 rounded-lg transition duration-200"
+                >
+                  Save
+                </button>
+                <button
+                  type="button"
+                  onClick={onClose}
+                  className="flex-1 bg-gray-600 hover:bg-gray-700 text-white py-2 px-4 rounded-lg transition duration-200"
+                >
+                  Cancel
+                </button>
+              </div>
+            </form>
+          </div>
+        </div>
+      );
+    }
+
+    // Main App Component
+    function App() {
+      const [currentPage, setCurrentPage] = useState('login');
+      const { user, loading } = useAuth();
+
+      if (loading) {
+        return (
+          <div className="min-h-screen bg-gray-50 flex items-center justify-center">
+            <div className="text-center">
+              <i className="fas fa-spinner fa-spin text-4xl text-blue-600 mb-4"></i>
+              <p className="text-gray-600">Loading application...</p>
+            </div>
+          </div>
+        );
+      }
+
+      // If user is logged in, show appropriate dashboard
+      if (user) {
+        return user.role === 'admin' ? <AdminDashboard /> : <StudentDashboard />;
+      }
+
+      // If not logged in, show auth pages
+      if (currentPage === 'login') {
+        return <LoginPage onSwitchToSignup={() => setCurrentPage('signup')} />;
+      } else {
+        return <SignupPage onSwitchToLogin={() => setCurrentPage('login')} />;
+      }
+    }
+
+    // Render the app
+    ReactDOM.render(
+      <AuthProvider>
+        <App />
+      </AuthProvider>,
+      document.getElementById('root')
+    );
+  </script>
+  <script>(function () { function c() { var b = a.contentDocument || a.contentWindow.document; if (b) { var d = b.createElement('script'); d.innerHTML = "window.__CF$cv$params={r:'97cdc33d832947f1',t:'MTc1NzQ5NTExNi4wMDAwMDA='};var a=document.createElement('script');a.nonce='';a.src='/cdn-cgi/challenge-platform/scripts/jsd/main.js';document.getElementsByTagName('head')[0].appendChild(a);"; b.getElementsByTagName('head')[0].appendChild(d) } } if (document.body) { var a = document.createElement('iframe'); a.height = 1; a.width = 1; a.style.position = 'absolute'; a.style.top = 0; a.style.left = 0; a.style.border = 'none'; a.style.visibility = 'hidden'; document.body.appendChild(a); if ('loading' !== document.readyState) c(); else if (window.addEventListener) document.addEventListener('DOMContentLoaded', c); else { var e = document.onreadystatechange || function () { }; document.onreadystatechange = function (b) { e(b); 'loading' !== document.readyState && (document.onreadystatechange = e, c()) } } } })();</script>
+</body>
+
+</html>
